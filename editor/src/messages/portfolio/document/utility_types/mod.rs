@@ -5,5 +5,6 @@ pub mod error;
 pub mod misc;
 pub mod network_interface;
 pub mod nodes;
+pub mod text_resource_resolution;
 pub mod transformation;
 pub mod wires;

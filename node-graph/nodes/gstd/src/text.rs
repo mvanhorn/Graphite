@@ -1,16 +1,16 @@
+use std::sync::LazyLock;
+
 use core_types::Ctx;
 use core_types::list::List;
-use graph_craft::application_io::PlatformEditorApi;
+use graph_craft::application_io::Resource;
 use graphic_types::Vector;
 pub use text_nodes::*;
 
 /// Draws a text string as vector geometry with a choice of font and styling.
 #[node_macro::node(category("Text"))]
-fn text<'i: 'n>(
+fn text<F: FontSource + 'static>(
 	_: impl Ctx,
-	/// The Graphite editor's source for global font resources.
-	#[scope("editor-api")]
-	editor_resources: &'i PlatformEditorApi,
+	_primary: (),
 	/// The text content to be drawn.
 	#[widget(ParsedWidgetOverride::Custom = "text_area")]
 	#[default("Lorem ipsum")]
@@ -18,6 +18,10 @@ fn text<'i: 'n>(
 	/// The typeface used to draw the text.
 	#[widget(ParsedWidgetOverride::Custom = "text_font")]
 	font: Font,
+	/// Hidden input that carries the loaded font bytes as a resource. `()` means use the default embedded font; the editor patches this to a `Resource` once the requested font has been loaded.
+	#[widget(ParsedWidgetOverride::Hidden)]
+	#[implementations((), Resource)]
+	font_resource: F,
 	/// The font size used to draw the text.
 	#[unit(" px")]
 	#[default(24.)]
@@ -73,5 +77,24 @@ fn text<'i: 'n>(
 		align,
 	};
 
-	to_path(&text, &font, &editor_resources.font_cache, typesetting, separate_glyphs)
+	let blob = font_resource.font_blob();
+	to_path(&text, &font, &blob, typesetting, separate_glyphs)
+}
+
+pub trait FontSource: Send + Sync {
+	fn font_blob(&self) -> Blob<u8>;
+}
+
+static DEFAULT_FONT_BLOB: LazyLock<Blob<u8>> = LazyLock::new(|| Blob::new(std::sync::Arc::new(DEFAULT_FONT_BYTES)));
+
+impl FontSource for () {
+	fn font_blob(&self) -> Blob<u8> {
+		DEFAULT_FONT_BLOB.clone()
+	}
+}
+
+impl FontSource for Resource {
+	fn font_blob(&self) -> Blob<u8> {
+		Blob::new(self.into())
+	}
 }

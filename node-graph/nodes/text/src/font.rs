@@ -1,8 +1,10 @@
 use core_types::graphene_hash::CacheHash;
 use dyn_any::DynAny;
 use parley::fontique::Blob;
-use std::collections::HashMap;
 use std::sync::Arc;
+
+/// Default font bytes (Source Sans Pro Regular) embedded so the editor can always render text without a frontend font fetch.
+pub const DEFAULT_FONT_BYTES: &[u8] = include_bytes!("../assets/source-sans-pro-regular.ttf");
 
 /// A font type (storing font family and font style and an optional preview URL)
 #[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
@@ -21,7 +23,6 @@ impl std::hash::Hash for Font {
 	fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
 		self.font_family.hash(state);
 		self.font_style.hash(state);
-		// Don't consider `font_style_to_restore` in the HashMaps
 	}
 }
 
@@ -29,13 +30,11 @@ impl CacheHash for Font {
 	fn cache_hash<H: core::hash::Hasher>(&self, state: &mut H) {
 		self.font_family.cache_hash(state);
 		self.font_style.cache_hash(state);
-		// Don't consider `font_style_to_restore` in the HashMaps
 	}
 }
 
 impl PartialEq for Font {
 	fn eq(&self, other: &Self) -> bool {
-		// Don't consider `font_style_to_restore` in the HashMaps
 		self.font_family == other.font_family && self.font_style == other.font_style
 	}
 }
@@ -66,72 +65,35 @@ impl Font {
 		}
 	}
 }
+
 impl Default for Font {
 	fn default() -> Self {
 		Self::new(core_types::consts::DEFAULT_FONT_FAMILY.into(), core_types::consts::DEFAULT_FONT_STYLE.into())
 	}
 }
 
-/// A cache of all loaded font data and preview urls along with the default font (send from `init_app` in `editor_api.rs`)
 #[derive(Clone, Default, DynAny)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct FontCache {
-	/// Actual font file data used for rendering a font
-	font_file_data: HashMap<Font, Vec<u8>>,
+	font_blobs: std::collections::HashMap<Font, Blob<u8>>,
 }
 
 impl std::fmt::Debug for FontCache {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		f.debug_struct("FontCache").field("font_file_data", &self.font_file_data.keys().collect::<Vec<_>>()).finish()
-	}
-}
-
-impl std::hash::Hash for FontCache {
-	fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-		self.font_file_data.len().hash(state);
-		self.font_file_data.keys().for_each(|font| font.hash(state));
-	}
-}
-
-impl PartialEq for FontCache {
-	fn eq(&self, other: &Self) -> bool {
-		if self.font_file_data.len() != other.font_file_data.len() {
-			return false;
-		}
-		self.font_file_data.keys().all(|font| other.font_file_data.contains_key(font))
+		f.debug_struct("FontCache").field("fonts", &self.font_blobs.keys().collect::<Vec<_>>()).finish()
 	}
 }
 
 impl FontCache {
-	/// Returns the font family name if the font is cached, otherwise returns the fallback font family name if that is cached
-	pub fn resolve_font<'a>(&'a self, font: &'a Font) -> Option<&'a Font> {
-		if self.font_file_data.contains_key(font) {
-			Some(font)
-		} else {
-			self.font_file_data
-				.keys()
-				.find(|font| font.font_family == core_types::consts::DEFAULT_FONT_FAMILY && font.font_style == core_types::consts::DEFAULT_FONT_STYLE)
-		}
+	pub fn get(&self, font: &Font) -> Option<Blob<u8>> {
+		self.font_blobs.get(font).cloned()
 	}
 
-	/// Try to get the bytes for a font
-	pub fn get<'a>(&'a self, font: &'a Font) -> Option<(&'a Vec<u8>, &'a Font)> {
-		self.resolve_font(font).and_then(|font| self.font_file_data.get(font).map(|data| (data, font)))
+	pub fn contains(&self, font: &Font) -> bool {
+		self.font_blobs.contains_key(font)
 	}
 
-	/// Get font data as a Blob for use with parley/skrifa
-	pub fn get_blob<'a>(&'a self, font: &'a Font) -> Option<(Blob<u8>, &'a Font)> {
-		self.get(font).map(|(data, font)| (Blob::new(Arc::new(data.clone())), font))
-	}
-
-	/// Check if the font is already loaded
-	pub fn loaded_font(&self, font: &Font) -> bool {
-		self.font_file_data.contains_key(font)
-	}
-
-	/// Insert a new font into the cache
 	pub fn insert(&mut self, font: Font, data: Vec<u8>) {
-		self.font_file_data.insert(font.clone(), data);
+		self.font_blobs.insert(font, Blob::new(Arc::new(data)));
 	}
 }
 

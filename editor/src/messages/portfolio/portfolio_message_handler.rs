@@ -391,15 +391,33 @@ impl MessageHandler<PortfolioMessage, PortfolioMessageContext<'_>> for Portfolio
 				if let Some(style) = self.cached_data.font_catalog.find_font_style_in_catalog(&font) {
 					let font = Font::new(font.font_family, style.to_named_style());
 
-					if !self.cached_data.font_cache.loaded_font(&font) {
+					if let Some(blob) = self.cached_data.font_cache.get(&font) {
+						let bytes = Arc::<[u8]>::from(blob.data());
+						let hash = graph_craft::application_io::ResourceHash::from(bytes.as_ref());
+						responses.add(ResourceMessage::Write { data: bytes });
+						let mut patched_any = false;
+						for document in self.documents.values_mut() {
+							patched_any |=
+								crate::messages::portfolio::document::utility_types::text_resource_resolution::patch_text_nodes_with_loaded_font(&mut document.network_interface, &font, hash);
+						}
+						if patched_any {
+							responses.add(NodeGraphMessage::RunDocumentGraph);
+						}
+					} else {
 						responses.add(FrontendMessage::TriggerFontDataLoad { font, url: style.url });
 					}
 				}
 			}
 			PortfolioMessage::FontLoaded { font_family, font_style, data } => {
 				let font = Font::new(font_family, font_style);
-				self.cached_data.font_cache.insert(font, data);
-				self.executor.update_font_cache(self.cached_data.font_cache.clone());
+				let hash = graph_craft::application_io::ResourceHash::from(data.as_slice());
+				self.cached_data.font_cache.insert(font.clone(), data.clone());
+
+				responses.add(ResourceMessage::Write { data: Arc::<[u8]>::from(data) });
+
+				for document in self.documents.values_mut() {
+					crate::messages::portfolio::document::utility_types::text_resource_resolution::patch_text_nodes_with_loaded_font(&mut document.network_interface, &font, hash);
+				}
 
 				for document_id in self.document_ids.iter() {
 					let node_to_inspect = self.node_to_inspect();

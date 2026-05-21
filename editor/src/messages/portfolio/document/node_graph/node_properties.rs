@@ -867,11 +867,19 @@ pub fn font_inputs(parameter_widgets_info: ParameterWidgetsInfo) -> (Vec<WidgetI
 
 								move |_| {
 									let new_font = new_font.clone();
+									let load_font = new_font.clone();
+									let set_font_value = new_font.clone();
 
 									Message::Batched {
 										messages: Box::new([
-											PortfolioMessage::LoadFontData { font: new_font.clone() }.into(),
-											update_value(move |_| TaggedValue::Font(new_font.clone()), node_id, index)(&()),
+											update_value(move |_| TaggedValue::Font(set_font_value.clone()), node_id, index)(&()),
+											NodeGraphMessage::SetInputValue {
+												node_id,
+												input_index: graphene_std::text::text::FontResourceInput::<()>::INDEX,
+												value: TaggedValue::None,
+											}
+											.into(),
+											PortfolioMessage::LoadFontData { font: load_font }.into(),
 										]),
 									}
 								}
@@ -925,11 +933,18 @@ pub fn font_inputs(parameter_widgets_info: ParameterWidgetsInfo) -> (Vec<WidgetI
 									move |_| {
 										// Keep the existing family
 										let new_font = Font::new(font_family.clone(), font_style.clone());
+										let load_font = new_font.clone();
 
 										Message::Batched {
 											messages: Box::new([
-												PortfolioMessage::LoadFontData { font: new_font.clone() }.into(),
 												update_value(move |_| TaggedValue::Font(new_font.clone()), node_id, index)(&()),
+												NodeGraphMessage::SetInputValue {
+													node_id,
+													input_index: graphene_std::text::text::FontResourceInput::<()>::INDEX,
+													value: TaggedValue::None,
+												}
+												.into(),
+												PortfolioMessage::LoadFontData { font: load_font }.into(),
 											]),
 										}
 									}

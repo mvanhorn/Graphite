@@ -22,7 +22,7 @@ use graph_craft::document::{NodeId, NodeInput};
 use graphene_std::choice_type::ChoiceTypeStatic;
 use graphene_std::color::SRGBA8;
 use graphene_std::renderer::Quad;
-use graphene_std::text::{Font, FontCache, TextAlign, TypesettingConfig, lines_clipping};
+use graphene_std::text::{Font, FontCache, FontSource, TextAlign, TypesettingConfig, lines_clipping};
 use graphene_std::vector::style::{Fill, FillChoice, FillChoiceUI};
 use graphene_std::{Color, NodeInputDecleration};
 
@@ -126,8 +126,20 @@ fn create_text_widgets(tool: &TextTool, font_catalog: &FontCatalog, document: &D
 		}
 	};
 	let preview_font = move |new_font: Font| -> Message {
+		let mut messages: Vec<Message> = vec![apply_font(new_font.clone())];
+		if let Some(node_id) = text_node_id {
+			messages.push(
+				NodeGraphMessage::SetInputValue {
+					node_id,
+					input_index: graphene_std::text::text::FontResourceInput::<()>::INDEX,
+					value: TaggedValue::None,
+				}
+				.into(),
+			);
+		}
+		messages.push(PortfolioMessage::LoadFontData { font: new_font }.into());
 		Message::Batched {
-			messages: Box::new([PortfolioMessage::LoadFontData { font: new_font.clone() }.into(), apply_font(new_font)]),
+			messages: messages.into_boxed_slice(),
 		}
 	};
 	let commit_font = move |new_font: Font| -> Message {
@@ -499,7 +511,7 @@ impl TextToolData {
 				line_height_ratio: editing_text.typesetting.line_height_ratio,
 				font_size: editing_text.typesetting.font_size,
 				color: editing_text.color.map_or("#000000".to_string(), |color| SRGBA8::from(color).to_css_hex()),
-				font_data: font_cache.get(&editing_text.font).map(|(data, _)| data.clone()).unwrap_or_default().into(),
+				font_data: font_cache.get(&editing_text.font).map(|blob| blob.data().to_vec()).unwrap_or_default().into(),
 				transform: editing_text.transform.to_cols_array(),
 				max_width: editing_text.typesetting.max_width,
 				max_height: editing_text.typesetting.max_height,
@@ -550,7 +562,10 @@ impl TextToolData {
 			responses.add(NodeGraphMessage::SelectedNodesSet { nodes: vec![self.layer.to_node()] });
 			// Make the rendered text invisible while editing
 			responses.add(NodeGraphMessage::SetInput {
-				input_connector: InputConnector::node(graph_modification_utils::get_text_id(self.layer, &document.network_interface).unwrap(), 1),
+				input_connector: InputConnector::node(
+					graph_modification_utils::get_text_id(self.layer, &document.network_interface).unwrap(),
+					graphene_std::text::text::TextInput::INDEX,
+				),
 				input: NodeInput::value(TaggedValue::String("".to_string()), false),
 			});
 			responses.add(NodeGraphMessage::RunDocumentGraph);
@@ -564,7 +579,6 @@ impl TextToolData {
 
 		self.layer = LayerNodeIdentifier::new_unchecked(NodeId::new());
 
-		responses.add(PortfolioMessage::LoadFontData { font: editing_text.font.clone() });
 		responses.add(GraphOperationMessage::NewTextLayer {
 			id: self.layer.to_node(),
 			text: String::new(),
@@ -573,6 +587,7 @@ impl TextToolData {
 			parent: document.new_layer_parent(true),
 			insert_index: 0,
 		});
+		responses.add(PortfolioMessage::LoadFontData { font: editing_text.font.clone() });
 		responses.add(GraphOperationMessage::FillSet {
 			layer: self.layer,
 			fill: if let Some(color) = editing_text.color { Fill::Solid(color) } else { Fill::None },
@@ -667,7 +682,8 @@ impl Fsm for TextToolFsmState {
 				let transform = document.metadata().transform_to_viewport(tool_data.layer).to_cols_array();
 				responses.add(FrontendMessage::DisplayEditableTextboxTransform { transform });
 				if let Some(editing_text) = tool_data.editing_text.as_mut() {
-					let far = graphene_std::text::bounding_box(&tool_data.new_text, &editing_text.font, font_cache, editing_text.typesetting, false);
+					let blob = font_cache.get(&editing_text.font).unwrap_or_else(|| ().font_blob());
+					let far = graphene_std::text::bounding_box(&tool_data.new_text, &editing_text.font, &blob, editing_text.typesetting, false);
 					if far.x != 0. && far.y != 0. {
 						let quad = Quad::from_box([DVec2::ZERO, far]);
 						let transformed_quad = document.metadata().transform_to_viewport(tool_data.layer) * quad;
@@ -711,8 +727,10 @@ impl Fsm for TextToolFsmState {
 						// Draw red overlay if text is clipped
 						let transformed_quad = layer_transform * bounds;
 						if let Some((text, font, typesetting, _)) = graph_modification_utils::get_text(layer.unwrap(), &document.network_interface)
-							&& lines_clipping(text.as_str(), font, font_cache, typesetting)
-						{
+							&& {
+								let blob = font_cache.get(font).unwrap_or_else(|| ().font_blob());
+								lines_clipping(text.as_str(), font, &blob, typesetting)
+							} {
 							overlay_context.line(transformed_quad.0[2], transformed_quad.0[3], Some(COLOR_OVERLAY_RED), Some(3.));
 						}
 
@@ -1014,7 +1032,7 @@ impl Fsm for TextToolFsmState {
 			(TextToolFsmState::Editing, TextToolMessage::RefreshEditingFontData) => {
 				let font = Font::new(tool_options.font.font_family.clone(), tool_options.font.font_style.clone());
 				responses.add(FrontendMessage::DisplayEditableTextboxUpdateFontData {
-					font_data: font_cache.get(&font).map(|(data, _)| data.clone()).unwrap_or_default().into(),
+					font_data: font_cache.get(&font).map(|blob| blob.data().to_vec()).unwrap_or_default().into(),
 				});
 
 				TextToolFsmState::Editing
@@ -1026,7 +1044,10 @@ impl Fsm for TextToolFsmState {
 					tool_data.set_editing(false, font_cache, responses);
 
 					responses.add(NodeGraphMessage::SetInput {
-						input_connector: InputConnector::node(graph_modification_utils::get_text_id(tool_data.layer, &document.network_interface).unwrap(), 1),
+						input_connector: InputConnector::node(
+							graph_modification_utils::get_text_id(tool_data.layer, &document.network_interface).unwrap(),
+							graphene_std::text::text::TextInput::INDEX,
+						),
 						input: NodeInput::value(TaggedValue::String(tool_data.new_text.clone()), false),
 					});
 					responses.add(NodeGraphMessage::RunDocumentGraph);

@@ -1,4 +1,4 @@
-use super::{Font, FontCache, TypesettingConfig};
+use super::{Font, TypesettingConfig};
 use core::cell::RefCell;
 use core_types::list::List;
 use glam::DVec2;
@@ -19,8 +19,8 @@ thread_local! {
 pub struct TextContext {
 	font_context: FontContext,
 	layout_context: LayoutContext<()>,
-	/// Cached font metadata for performance optimization
-	font_info_cache: HashMap<Font, (FamilyId, FontInfo)>,
+	/// Cached font metadata for performance optimization.
+	font_info_cache: HashMap<(Font, usize), (FamilyId, FontInfo)>,
 }
 
 impl TextContext {
@@ -32,40 +32,31 @@ impl TextContext {
 		THREAD_TEXT.with_borrow_mut(f)
 	}
 
-	/// Resolve a font and return its data as a Blob if available
-	fn resolve_font_data<'a>(&self, font: &'a Font, font_cache: &'a FontCache) -> Option<(Blob<u8>, &'a Font)> {
-		font_cache.get_blob(font)
-	}
-
-	/// Get or cache font information for a given font
+	/// Get or cache font information for a given font and its loaded bytes.
 	fn get_font_info(&mut self, font: &Font, font_data: &Blob<u8>) -> Option<(String, FontInfo)> {
-		// Check if we already have the font info cached
-		if let Some((family_id, font_info)) = self.font_info_cache.get(font)
+		let cache_key = (font.clone(), font_data.as_ref().as_ptr() as usize);
+
+		if let Some((family_id, font_info)) = self.font_info_cache.get(&cache_key)
 			&& let Some(family_name) = self.font_context.collection.family_name(*family_id)
 		{
 			return Some((family_name.to_string(), font_info.clone()));
 		}
 
-		// Register the font and cache the info
 		let families = self.font_context.collection.register_fonts(font_data.clone(), None);
 
 		families.first().and_then(|(family_id, fonts_info)| {
 			fonts_info.first().and_then(|font_info| {
 				self.font_context.collection.family_name(*family_id).map(|family_name| {
-					// Cache the font info for future use
-					self.font_info_cache.insert(font.clone(), (*family_id, font_info.clone()));
+					self.font_info_cache.insert(cache_key.clone(), (*family_id, font_info.clone()));
 					(family_name.to_string(), font_info.clone())
 				})
 			})
 		})
 	}
 
-	/// Create a text layout using the specified font and typesetting configuration
-	fn layout_text(&mut self, text: &str, font: &Font, font_cache: &FontCache, typesetting: TypesettingConfig) -> Option<Layout<()>> {
-		// Note that the actual_font may not be the desired font if that font is not yet loaded.
-		// It is important not to cache the default font under the name of another font.
-		let (font_data, actual_font) = self.resolve_font_data(font, font_cache)?;
-		let (font_family, font_info) = self.get_font_info(actual_font, &font_data)?;
+	/// Create a text layout using the specified font, font bytes, and typesetting configuration
+	fn layout_text(&mut self, text: &str, font: &Font, font_data: &Blob<u8>, typesetting: TypesettingConfig) -> Option<Layout<()>> {
+		let (font_family, font_info) = self.get_font_info(font, font_data)?;
 
 		const DISPLAY_SCALE: f32 = 1.;
 		let mut builder = self.layout_context.ranged_builder(&mut self.font_context, text, DISPLAY_SCALE, false);
@@ -89,8 +80,8 @@ impl TextContext {
 	}
 
 	/// Convert text to vector paths using the specified font and typesetting configuration
-	pub fn to_path(&mut self, text: &str, font: &Font, font_cache: &FontCache, typesetting: TypesettingConfig, per_glyph_items: bool) -> List<Vector> {
-		let Some(layout) = self.layout_text(text, font, font_cache, typesetting) else {
+	pub fn to_path(&mut self, text: &str, font: &Font, font_data: &Blob<u8>, typesetting: TypesettingConfig, per_glyph_items: bool) -> List<Vector> {
+		let Some(layout) = self.layout_text(text, font, font_data, typesetting) else {
 			return List::new_from_element(Vector::default());
 		};
 
@@ -162,8 +153,8 @@ impl TextContext {
 	}
 
 	/// Calculate the bounding box of text using the specified font and typesetting configuration
-	pub fn bounding_box(&mut self, text: &str, font: &Font, font_cache: &FontCache, typesetting: TypesettingConfig, for_clipping_test: bool) -> DVec2 {
-		let Some(layout) = self.layout_text(text, font, font_cache, typesetting) else {
+	pub fn bounding_box(&mut self, text: &str, font: &Font, font_data: &Blob<u8>, typesetting: TypesettingConfig, for_clipping_test: bool) -> DVec2 {
+		let Some(layout) = self.layout_text(text, font, font_data, typesetting) else {
 			return DVec2::ZERO;
 		};
 
@@ -181,9 +172,9 @@ impl TextContext {
 	}
 
 	/// Check if text lines are being clipped due to height constraints
-	pub fn lines_clipping(&mut self, text: &str, font: &Font, font_cache: &FontCache, typesetting: TypesettingConfig) -> bool {
+	pub fn lines_clipping(&mut self, text: &str, font: &Font, font_data: &Blob<u8>, typesetting: TypesettingConfig) -> bool {
 		let Some(max_height) = typesetting.max_height else { return false };
-		let bounds = self.bounding_box(text, font, font_cache, typesetting, true);
+		let bounds = self.bounding_box(text, font, font_data, typesetting, true);
 		max_height < bounds.y
 	}
 }
