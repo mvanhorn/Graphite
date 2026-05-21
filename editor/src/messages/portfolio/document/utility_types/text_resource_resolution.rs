@@ -1,7 +1,7 @@
 //! Helpers that bridge the editor's font catalog/cache with the hidden `font_resource` input on Text nodes.
 //!
 //! Each Text node carries two inputs that describe its typeface: the visible `Font` (family + style) and a
-//! hidden `font_resource` which is either `()` (use the embedded default font) or a `Resource` wrapping the
+//! hidden `font_resource` which is either `()` (use the embedded fallback font) or a `Resource` wrapping the
 //! loaded font bytes. The editor is responsible for keeping the hidden input in sync with the editor-side
 //! `FontCache` so the graph picks up newly loaded fonts on the next run.
 
@@ -19,7 +19,7 @@ pub fn patch_text_nodes_with_loaded_font(network_interface: &mut NodeNetworkInte
 		if font != target_font {
 			return false;
 		}
-		!matches!(current, TaggedValue::Resource(existing) if *existing == hash)
+		matches!(current, TaggedValue::None)
 	});
 
 	let patched_any = !updates.is_empty();
@@ -31,6 +31,18 @@ pub fn patch_text_nodes_with_loaded_font(network_interface: &mut NodeNetworkInte
 		);
 	}
 	patched_any
+}
+
+pub fn fonts_missing_text_resources(network: &NodeNetwork) -> Vec<Font> {
+	let updates = collect_text_node_updates(network, &[], &mut |_font, current| matches!(current, TaggedValue::None));
+
+	let mut fonts = Vec::new();
+	for (_network_path, _node_id, font) in updates {
+		if !fonts.contains(&font) {
+			fonts.push(font);
+		}
+	}
+	fonts
 }
 
 pub fn refresh_text_node_font_resources(network_interface: &mut NodeNetworkInterface, font_cache: &FontCache) -> Vec<Font> {

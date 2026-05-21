@@ -391,8 +391,7 @@ impl MessageHandler<PortfolioMessage, PortfolioMessageContext<'_>> for Portfolio
 				if let Some(style) = self.cached_data.font_catalog.find_font_style_in_catalog(&font) {
 					let font = Font::new(font.font_family, style.to_named_style());
 
-					if let Some(blob) = self.cached_data.font_cache.get(&font) {
-						let bytes = Arc::<[u8]>::from(blob.data());
+					if let Some(bytes) = self.cached_data.font_cache.get_data(&font) {
 						let hash = graph_craft::application_io::ResourceHash::from(bytes.as_ref());
 						responses.add(ResourceMessage::Write { data: bytes });
 						let mut patched_any = false;
@@ -410,10 +409,11 @@ impl MessageHandler<PortfolioMessage, PortfolioMessageContext<'_>> for Portfolio
 			}
 			PortfolioMessage::FontLoaded { font_family, font_style, data } => {
 				let font = Font::new(font_family, font_style);
-				let hash = graph_craft::application_io::ResourceHash::from(data.as_slice());
+				let data = Arc::<[u8]>::from(data);
+				let hash = graph_craft::application_io::ResourceHash::from(data.as_ref());
 				self.cached_data.font_cache.insert(font.clone(), data.clone());
 
-				responses.add(ResourceMessage::Write { data: Arc::<[u8]>::from(data) });
+				responses.add(ResourceMessage::Write { data });
 
 				for document in self.documents.values_mut() {
 					crate::messages::portfolio::document::utility_types::text_resource_resolution::patch_text_nodes_with_loaded_font(&mut document.network_interface, &font, hash);

@@ -6,7 +6,7 @@ use crate::messages::tool::common_functionality::shape_editor::{SelectedLayerSta
 use crate::messages::tool::tool_messages::tool_prelude::DocumentMessageHandler;
 use glam::{DAffine2, DVec2};
 use graphene_std::subpath::{Bezier, BezierHandles};
-use graphene_std::text::{Blob, DEFAULT_FONT_BYTES, Font, TextAlign, TextContext, TypesettingConfig, load_font};
+use graphene_std::text::{Blob, FALLBACK_FONT_BYTES, Font, TextAlign, TextContext, TypesettingConfig, load_font};
 use graphene_std::vector::misc::ManipulatorPointId;
 use graphene_std::vector::{PointId, SegmentId, Vector};
 use std::collections::HashMap;
@@ -222,8 +222,8 @@ pub fn path_endpoint_overlays(document: &DocumentMessageHandler, shape_editor: &
 }
 
 // Global lazy initialized font data and text context used for overlay text measurement.
-// Reuses the embedded backup font bytes from the text node so we don't ship a second copy of the file.
-pub static OVERLAY_FONT_BLOB: LazyLock<Blob<u8>> = LazyLock::new(|| load_font(DEFAULT_FONT_BYTES));
+// Reuses the embedded fallback font bytes from the text node so we don't ship a second copy of the file.
+pub static OVERLAY_FONT_BLOB: LazyLock<Blob<u8>> = LazyLock::new(|| load_font(FALLBACK_FONT_BYTES));
 
 pub static GLOBAL_TEXT_CONTEXT: LazyLock<Mutex<TextContext>> = LazyLock::new(|| Mutex::new(TextContext::default()));
 

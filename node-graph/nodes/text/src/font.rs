@@ -3,8 +3,8 @@ use dyn_any::DynAny;
 use parley::fontique::Blob;
 use std::sync::Arc;
 
-/// Default font bytes (Source Sans Pro Regular) embedded so the editor can always render text without a frontend font fetch.
-pub const DEFAULT_FONT_BYTES: &[u8] = include_bytes!("../assets/source-sans-pro-regular.ttf");
+/// Fallback font bytes (Source Sans Pro Regular) embedded so text can render without a frontend font fetch.
+pub const FALLBACK_FONT_BYTES: &[u8] = include_bytes!("../assets/source-sans-pro-regular.ttf");
 
 /// A font type (storing font family and font style and an optional preview URL)
 #[cfg_attr(feature = "wasm", derive(tsify::Tsify))]
@@ -74,26 +74,38 @@ impl Default for Font {
 
 #[derive(Clone, Default, DynAny)]
 pub struct FontCache {
-	font_blobs: std::collections::HashMap<Font, Blob<u8>>,
+	font_data: std::collections::HashMap<Font, Arc<FontData>>,
+}
+
+struct FontData(Arc<[u8]>);
+
+impl AsRef<[u8]> for FontData {
+	fn as_ref(&self) -> &[u8] {
+		self.0.as_ref()
+	}
 }
 
 impl std::fmt::Debug for FontCache {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		f.debug_struct("FontCache").field("fonts", &self.font_blobs.keys().collect::<Vec<_>>()).finish()
+		f.debug_struct("FontCache").field("fonts", &self.font_data.keys().collect::<Vec<_>>()).finish()
 	}
 }
 
 impl FontCache {
 	pub fn get(&self, font: &Font) -> Option<Blob<u8>> {
-		self.font_blobs.get(font).cloned()
+		self.font_data.get(font).cloned().map(|data| Blob::new(data))
+	}
+
+	pub fn get_data(&self, font: &Font) -> Option<Arc<[u8]>> {
+		self.font_data.get(font).map(|data| data.0.clone())
 	}
 
 	pub fn contains(&self, font: &Font) -> bool {
-		self.font_blobs.contains_key(font)
+		self.font_data.contains_key(font)
 	}
 
-	pub fn insert(&mut self, font: Font, data: Vec<u8>) {
-		self.font_blobs.insert(font, Blob::new(Arc::new(data)));
+	pub fn insert(&mut self, font: Font, data: Arc<[u8]>) {
+		self.font_data.insert(font, Arc::new(FontData(data)));
 	}
 }
 

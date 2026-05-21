@@ -18,7 +18,7 @@ fn text<F: FontSource + 'static>(
 	/// The typeface used to draw the text.
 	#[widget(ParsedWidgetOverride::Custom = "text_font")]
 	font: Font,
-	/// Hidden input that carries the loaded font bytes as a resource. `()` means use the default embedded font; the editor patches this to a `Resource` once the requested font has been loaded.
+	/// Hidden input that carries the loaded font bytes as a resource. `()` means use the embedded fallback font; the editor patches this to a `Resource` once the requested font has been loaded.
 	#[widget(ParsedWidgetOverride::Hidden)]
 	#[implementations((), Resource)]
 	font_resource: F,
@@ -85,11 +85,11 @@ pub trait FontSource: Send + Sync {
 	fn font_blob(&self) -> Blob<u8>;
 }
 
-static DEFAULT_FONT_BLOB: LazyLock<Blob<u8>> = LazyLock::new(|| Blob::new(std::sync::Arc::new(DEFAULT_FONT_BYTES)));
+static FALLBACK_FONT_BLOB: LazyLock<Blob<u8>> = LazyLock::new(|| Blob::new(std::sync::Arc::new(FALLBACK_FONT_BYTES)));
 
 impl FontSource for () {
 	fn font_blob(&self) -> Blob<u8> {
-		DEFAULT_FONT_BLOB.clone()
+		FALLBACK_FONT_BLOB.clone()
 	}
 }
 

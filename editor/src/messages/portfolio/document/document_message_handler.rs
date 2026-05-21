@@ -2663,17 +2663,7 @@ impl DocumentMessageHandler {
 
 	/// Loads all of the fonts in the document.
 	pub fn load_layer_resources(&self, responses: &mut VecDeque<Message>) {
-		let mut fonts_to_load = HashSet::new();
-
-		for (_, node, _) in self.document_network().recursive_nodes() {
-			for input in &node.inputs {
-				if let Some(TaggedValue::Font(font)) = input.as_value() {
-					fonts_to_load.insert(font.clone());
-				}
-			}
-		}
-
-		for font in fonts_to_load {
+		for font in super::utility_types::text_resource_resolution::fonts_missing_text_resources(self.document_network()) {
 			responses.add(PortfolioMessage::LoadFontData { font });
 		}
 	}
