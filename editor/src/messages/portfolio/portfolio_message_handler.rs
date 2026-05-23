@@ -391,9 +391,7 @@ impl MessageHandler<PortfolioMessage, PortfolioMessageContext<'_>> for Portfolio
 				if let Some(style) = self.cached_data.font_catalog.find_font_style_in_catalog(&font) {
 					let font = Font::new(font.font_family, style.to_named_style());
 
-					if let Some(bytes) = self.cached_data.font_cache.get_data(&font) {
-						let hash = graph_craft::application_io::ResourceHash::from(bytes.as_ref());
-						responses.add(ResourceMessage::Write { data: bytes });
+					if let Some(hash) = self.cached_data.font_cache.get_hash(&font) {
 						let mut patched_any = false;
 						for document in self.documents.values_mut() {
 							patched_any |=
@@ -409,57 +407,37 @@ impl MessageHandler<PortfolioMessage, PortfolioMessageContext<'_>> for Portfolio
 			}
 			PortfolioMessage::FontLoaded { font_family, font_style, data } => {
 				let font = Font::new(font_family, font_style);
-				let data = Arc::<[u8]>::from(data);
+				let data = Arc::<[u8]>::from(data.as_ref());
 				let hash = graph_craft::application_io::ResourceHash::from(data.as_ref());
-				self.cached_data.font_cache.insert(font.clone(), data.clone());
 
-				responses.add(ResourceMessage::Write { data });
+				responses.add(ResourceMessage::Store { data });
 
 				for document in self.documents.values_mut() {
 					crate::messages::portfolio::document::utility_types::text_resource_resolution::patch_text_nodes_with_loaded_font(&mut document.network_interface, &font, hash);
-				}
-
-				for document_id in self.document_ids.iter() {
-					let node_to_inspect = self.node_to_inspect();
-
-					let Some(document) = self.documents.get_mut(document_id) else {
-						if self.unloaded_documents.contains_key(document_id) {
-							continue;
-						}
-						log::error!("Tried to render non-existent document");
-						continue;
-					};
-
-					let document_to_viewport = document
-						.navigation_handler
-						.calculate_offset_transform(viewport.center_in_viewport_space().into(), &document.document_ptz);
-					let pointer_position = document_to_viewport.inverse().transform_point2(ipp.mouse.position);
-
-					let scale = viewport.scale();
-					// Use exact physical dimensions from browser (via ResizeObserver's devicePixelContentBoxSize)
-					let physical_resolution = viewport.size().to_physical().into_dvec2().round().as_uvec2();
-
-					// TODO: Remove this when we do the SVG rendering with a separate library on desktop, thus avoiding a need for the hole punch.
-					// TODO: See #3796. There is a second instance of this todo comment and code block (be sure to remove both).
-					#[cfg(not(target_family = "wasm"))]
-					responses.add_front(FrontendMessage::UpdateViewportHolePunch {
-						active: document.render_mode != graphene_std::vector::style::RenderMode::SvgPreview,
-					});
-
-					if let Ok(message) = self
-						.executor
-						.submit_node_graph_evaluation(document, *document_id, physical_resolution, scale, timing_information, node_to_inspect, true, pointer_position)
-					{
-						responses.add_front(message);
-					}
 				}
 
 				if self.active_document_mut().is_some() {
 					responses.add(NodeGraphMessage::RunDocumentGraph);
 				}
 
-				if current_tool == &ToolType::Text {
-					responses.add(TextToolMessage::RefreshEditingFontData);
+				let resources = resources.resources();
+				responses.add(FrontendMessage::Await {
+					future: MessageFuture::new(async move {
+						let Some(resource) = resources.load(hash).await else {
+							return Message::NoOp;
+						};
+						PortfolioMessage::FontResouceLoaded { font, hash, resource }.into()
+					}),
+				});
+			}
+			PortfolioMessage::FontResouceLoaded { font, resource, hash } => {
+				responses.add(FrontendMessage::TriggerFontRegister {
+					name: format!("font-resource-{hash}"),
+					data: serde_bytes::ByteBuf::from(resource.as_ref()),
+				});
+				self.cached_data.font_cache.insert(font.clone(), hash, resource);
+				if self.active_document_mut().is_some() {
+					responses.add(NodeGraphMessage::RunDocumentGraph);
 				}
 			}
 			PortfolioMessage::EditorPreferences => self.executor.update_editor_preferences(preferences.editor_preferences()),
@@ -476,6 +454,7 @@ impl MessageHandler<PortfolioMessage, PortfolioMessageContext<'_>> for Portfolio
 				for document in self.documents.values() {
 					used_resources.extend(document.used_resources(true));
 				}
+				used_resources.extend(self.cached_data.font_cache.used_resources());
 				responses.add(ResourceMessage::GarbageCollect {
 					used: Vec::from_iter(used_resources).into_boxed_slice(),
 				});

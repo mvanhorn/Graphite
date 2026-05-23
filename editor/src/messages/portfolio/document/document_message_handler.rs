@@ -931,7 +931,7 @@ impl MessageHandler<DocumentMessage, DocumentMessageContext<'_>> for DocumentMes
 				let name = format!("{}.{}", self.name.clone(), FILE_EXTENSION);
 
 				responses.add(FrontendMessage::Await {
-					future: FrontendMessageFuture::new(async move {
+					future: MessageFuture::new(async move {
 						let loads = resource_hashes
 							.into_iter()
 							.map(|hash| {
@@ -950,6 +950,7 @@ impl MessageHandler<DocumentMessage, DocumentMessageContext<'_>> for DocumentMes
 							folder,
 							content: content.into_bytes().into(),
 						}
+						.into()
 					}),
 				});
 			}

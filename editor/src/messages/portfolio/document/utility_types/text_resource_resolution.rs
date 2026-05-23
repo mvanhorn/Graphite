@@ -1,16 +1,10 @@
-//! Helpers that bridge the editor's font catalog/cache with the hidden `font_resource` input on Text nodes.
-//!
-//! Each Text node carries two inputs that describe its typeface: the visible `Font` (family + style) and a
-//! hidden `font_resource` which is either `()` (use the embedded fallback font) or a `Resource` wrapping the
-//! loaded font bytes. The editor is responsible for keeping the hidden input in sync with the editor-side
-//! `FontCache` so the graph picks up newly loaded fonts on the next run.
-
 use crate::messages::portfolio::document::utility_types::network_interface::{InputConnector, NodeNetworkInterface};
+use crate::messages::portfolio::utility_types::FontCache;
 use graph_craft::application_io::ResourceHash;
 use graph_craft::document::value::TaggedValue;
 use graph_craft::document::{DocumentNodeImplementation, NodeId, NodeInput, NodeNetwork};
 use graphene_std::NodeInputDecleration;
-use graphene_std::text::{Font, FontCache};
+use graphene_std::text::Font;
 
 const TEXT_NODE_FONT_RESOURCE_INPUT_INDEX: usize = 3;
 
@@ -57,10 +51,8 @@ pub fn refresh_text_node_font_resources(network_interface: &mut NodeNetworkInter
 		let current_value = current_input.as_ref().and_then(|input| input.as_value());
 
 		if font_cache.contains(&font) {
-			if matches!(current_value, Some(TaggedValue::None)) {
-				if !needs_loading.contains(&font) {
-					needs_loading.push(font);
-				}
+			if matches!(current_value, Some(TaggedValue::None)) && !needs_loading.contains(&font) {
+				needs_loading.push(font);
 			}
 		} else {
 			if !matches!(current_value, Some(TaggedValue::None)) {

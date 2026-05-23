@@ -1,7 +1,5 @@
 use core_types::graphene_hash::CacheHash;
 use dyn_any::DynAny;
-use parley::fontique::Blob;
-use std::sync::Arc;
 
 /// Fallback font bytes (Source Sans Pro Regular) embedded so text can render without a frontend font fetch.
 pub const FALLBACK_FONT_BYTES: &[u8] = include_bytes!("../assets/source-sans-pro-regular.ttf");
@@ -69,43 +67,6 @@ impl Font {
 impl Default for Font {
 	fn default() -> Self {
 		Self::new(core_types::consts::DEFAULT_FONT_FAMILY.into(), core_types::consts::DEFAULT_FONT_STYLE.into())
-	}
-}
-
-#[derive(Clone, Default, DynAny)]
-pub struct FontCache {
-	font_data: std::collections::HashMap<Font, Arc<FontData>>,
-}
-
-struct FontData(Arc<[u8]>);
-
-impl AsRef<[u8]> for FontData {
-	fn as_ref(&self) -> &[u8] {
-		self.0.as_ref()
-	}
-}
-
-impl std::fmt::Debug for FontCache {
-	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		f.debug_struct("FontCache").field("fonts", &self.font_data.keys().collect::<Vec<_>>()).finish()
-	}
-}
-
-impl FontCache {
-	pub fn get(&self, font: &Font) -> Option<Blob<u8>> {
-		self.font_data.get(font).cloned().map(|data| Blob::new(data))
-	}
-
-	pub fn get_data(&self, font: &Font) -> Option<Arc<[u8]>> {
-		self.font_data.get(font).map(|data| data.0.clone())
-	}
-
-	pub fn contains(&self, font: &Font) -> bool {
-		self.font_data.contains_key(font)
-	}
-
-	pub fn insert(&mut self, font: Font, data: Arc<[u8]>) {
-		self.font_data.insert(font, Arc::new(FontData(data)));
 	}
 }
 

@@ -87,23 +87,23 @@ pub struct EyedropperPreviewImage {
 }
 
 #[derive(Clone, Default)]
-pub struct FrontendMessageFuture {
-	inner: Arc<Mutex<Option<InnerFrontendMessageFuture>>>,
+pub struct MessageFuture {
+	inner: Arc<Mutex<Option<InnerMessageFuture>>>,
 }
 
-impl FrontendMessageFuture {
-	pub fn new(future: impl Future<Output = FrontendMessage> + Send + 'static) -> Self {
+impl MessageFuture {
+	pub fn new(future: impl Future<Output = Message> + Send + 'static) -> Self {
 		Self {
 			inner: Arc::new(Mutex::new(Some(Box::pin(future)))),
 		}
 	}
 }
 
-type InnerFrontendMessageFuture = Pin<Box<dyn Future<Output = FrontendMessage> + Send + 'static>>;
+type InnerMessageFuture = Pin<Box<dyn Future<Output = Message> + Send + 'static>>;
 
-impl IntoFuture for FrontendMessageFuture {
-	type Output = FrontendMessage;
-	type IntoFuture = InnerFrontendMessageFuture;
+impl IntoFuture for MessageFuture {
+	type Output = Message;
+	type IntoFuture = InnerMessageFuture;
 
 	fn into_future(self) -> Self::IntoFuture {
 		self.inner

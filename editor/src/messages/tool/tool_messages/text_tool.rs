@@ -6,7 +6,7 @@ use crate::messages::portfolio::document::graph_operation::utility_types::Transf
 use crate::messages::portfolio::document::overlays::utility_types::OverlayContext;
 use crate::messages::portfolio::document::utility_types::document_metadata::LayerNodeIdentifier;
 use crate::messages::portfolio::document::utility_types::network_interface::InputConnector;
-use crate::messages::portfolio::utility_types::{CachedData, FontCatalog, FontCatalogStyle};
+use crate::messages::portfolio::utility_types::{CachedData, FontCache, FontCatalog, FontCatalogStyle};
 use crate::messages::tool::common_functionality::auto_panning::AutoPanning;
 use crate::messages::tool::common_functionality::color_selector::{
 	ToolColorOptions, apply_fill_only_color_pick, apply_fill_only_enabled, refresh_slot_working_color, selection_changed_since_last_sync, solid, sync_fill_only,
@@ -22,7 +22,7 @@ use graph_craft::document::{NodeId, NodeInput};
 use graphene_std::choice_type::ChoiceTypeStatic;
 use graphene_std::color::SRGBA8;
 use graphene_std::renderer::Quad;
-use graphene_std::text::{Font, FontCache, FontSource, TextAlign, TypesettingConfig, lines_clipping};
+use graphene_std::text::{Font, TextAlign, TypesettingConfig, lines_clipping};
 use graphene_std::vector::style::{Fill, FillChoice, FillChoiceUI};
 use graphene_std::{Color, NodeInputDecleration};
 
@@ -104,7 +104,7 @@ impl ToolMetadata for TextTool {
 	}
 }
 
-fn create_text_widgets(tool: &TextTool, font_catalog: &FontCatalog, document: &DocumentMessageHandler) -> Vec<WidgetInstance> {
+fn create_text_widgets(tool: &TextTool, font_catalog: &FontCatalog, font_cache: &FontCache, document: &DocumentMessageHandler) -> Vec<WidgetInstance> {
 	// If a single text layer is selected, the control bar's font/style menus drive that layer's text node directly, going through the
 	// same code path as the Properties panel (LoadFontData + SetInputValue, with closest_style and font_style_to_restore bookkeeping).
 	// Otherwise the menus only update the control bar option for the next created text.
@@ -170,7 +170,12 @@ fn create_text_widgets(tool: &TextTool, font_catalog: &FontCatalog, document: &D
 
 				MenuListEntry::new(family.name.clone())
 					.label(family.name.clone())
-					.font(family.closest_style(400, false).preview_url(&family.name))
+					.font({
+						let style = family.closest_style(400, false);
+						let font = Font::new(family.name.clone(), style.to_named_style());
+						let hash = font_cache.get_hash(&font).map(|h| h.to_string()).unwrap_or("unknown".into());
+						format!("font-resource-{}", hash)
+					})
 					.on_update(move |_| preview_font(new_font.clone()))
 					.on_commit(move |_| commit_font(commit_only_font.clone()))
 			})
@@ -273,14 +278,14 @@ impl ToolRefreshOptions for TextTool {
 }
 
 impl TextTool {
-	fn send_layout(&self, responses: &mut VecDeque<Message>, layout_target: LayoutTarget, font_catalog: &FontCatalog, document: &DocumentMessageHandler) {
+	fn send_layout(&self, responses: &mut VecDeque<Message>, layout_target: LayoutTarget, font_catalog: &FontCatalog, font_cache: &FontCache, document: &DocumentMessageHandler) {
 		responses.add(LayoutMessage::SendLayout {
-			layout: self.layout(font_catalog, document),
+			layout: self.layout(font_catalog, font_cache, document),
 			layout_target,
 		});
 	}
 
-	fn layout(&self, font_catalog: &FontCatalog, document: &DocumentMessageHandler) -> Layout {
+	fn layout(&self, font_catalog: &FontCatalog, font_cache: &FontCache, document: &DocumentMessageHandler) -> Layout {
 		let mut widgets = vec![
 			ColorInput::new(FillChoiceUI::from(self.options.fill.fill_choice.as_ref().unwrap_or(&FillChoice::None)))
 				.mixed(self.options.fill.fill_choice.is_none())
@@ -295,7 +300,7 @@ impl TextTool {
 			Separator::new(SeparatorStyle::Unrelated).widget_instance(),
 		];
 
-		widgets.extend(create_text_widgets(self, font_catalog, document));
+		widgets.extend(create_text_widgets(self, font_catalog, font_cache, document));
 
 		Layout(vec![LayoutGroup::row(widgets)])
 	}
@@ -338,7 +343,13 @@ impl<'a> MessageHandler<ToolMessage, &mut ToolActionMessageContext<'a>> for Text
 				// Text tool has no fill checkbox; keep enabled so new text never starts with `None`
 				self.options.fill.enabled = Some(true);
 
-				self.send_layout(responses, LayoutTarget::ToolOptions, &context.cached_data.font_catalog, context.document);
+				self.send_layout(
+					responses,
+					LayoutTarget::ToolOptions,
+					&context.cached_data.font_catalog,
+					&context.cached_data.font_cache,
+					context.document,
+				);
 				return;
 			}
 			_ => {
@@ -397,7 +408,13 @@ impl<'a> MessageHandler<ToolMessage, &mut ToolActionMessageContext<'a>> for Text
 			}
 		}
 
-		self.send_layout(responses, LayoutTarget::ToolOptions, &context.cached_data.font_catalog, context.document);
+		self.send_layout(
+			responses,
+			LayoutTarget::ToolOptions,
+			&context.cached_data.font_catalog,
+			&context.cached_data.font_cache,
+			context.document,
+		);
 	}
 
 	fn actions(&self) -> ActionList {
@@ -511,7 +528,7 @@ impl TextToolData {
 				line_height_ratio: editing_text.typesetting.line_height_ratio,
 				font_size: editing_text.typesetting.font_size,
 				color: editing_text.color.map_or("#000000".to_string(), |color| SRGBA8::from(color).to_css_hex()),
-				font_data: font_cache.get(&editing_text.font).map(|blob| blob.data().to_vec()).unwrap_or_default().into(),
+				font_data: font_cache.get_blob_or_fallback(&editing_text.font).data().to_vec().into(),
 				transform: editing_text.transform.to_cols_array(),
 				max_width: editing_text.typesetting.max_width,
 				max_height: editing_text.typesetting.max_height,
@@ -682,7 +699,7 @@ impl Fsm for TextToolFsmState {
 				let transform = document.metadata().transform_to_viewport(tool_data.layer).to_cols_array();
 				responses.add(FrontendMessage::DisplayEditableTextboxTransform { transform });
 				if let Some(editing_text) = tool_data.editing_text.as_mut() {
-					let blob = font_cache.get(&editing_text.font).unwrap_or_else(|| ().font_blob());
+					let blob = font_cache.get_blob_or_fallback(&editing_text.font);
 					let far = graphene_std::text::bounding_box(&tool_data.new_text, &editing_text.font, &blob, editing_text.typesetting, false);
 					if far.x != 0. && far.y != 0. {
 						let quad = Quad::from_box([DVec2::ZERO, far]);
@@ -728,7 +745,7 @@ impl Fsm for TextToolFsmState {
 						let transformed_quad = layer_transform * bounds;
 						if let Some((text, font, typesetting, _)) = graph_modification_utils::get_text(layer.unwrap(), &document.network_interface)
 							&& {
-								let blob = font_cache.get(font).unwrap_or_else(|| ().font_blob());
+								let blob = font_cache.get_blob_or_fallback(font);
 								lines_clipping(text.as_str(), font, &blob, typesetting)
 							} {
 							overlay_context.line(transformed_quad.0[2], transformed_quad.0[3], Some(COLOR_OVERLAY_RED), Some(3.));
@@ -1032,7 +1049,7 @@ impl Fsm for TextToolFsmState {
 			(TextToolFsmState::Editing, TextToolMessage::RefreshEditingFontData) => {
 				let font = Font::new(tool_options.font.font_family.clone(), tool_options.font.font_style.clone());
 				responses.add(FrontendMessage::DisplayEditableTextboxUpdateFontData {
-					font_data: font_cache.get(&font).map(|blob| blob.data().to_vec()).unwrap_or_default().into(),
+					font_data: font_cache.get_blob_or_fallback(&font).data().to_vec().into(),
 				});
 
 				TextToolFsmState::Editing

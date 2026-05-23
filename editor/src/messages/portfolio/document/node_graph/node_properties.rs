@@ -850,7 +850,12 @@ pub fn font_inputs(parameter_widgets_info: ParameterWidgetsInfo) -> (Vec<WidgetI
 					.map(|family| {
 						MenuListEntry::new(family.name.clone())
 							.label(family.name.clone())
-							.font(family.closest_style(400, false).preview_url(&family.name))
+							.font({
+								let style = family.closest_style(400, false);
+								let font = Font::new(family.name.clone(), style.to_named_style());
+								let hash = cached_data.font_cache.get_hash(&font).map(|h| h.to_string()).unwrap_or("unknown".into());
+								format!("font-resource-{}", hash)
+							})
 							.on_update({
 								// Construct the new font using the new family and the initial or previous style, although this style might not exist in the catalog
 								let mut new_font = Font::new(family.name.clone(), font.font_style_to_restore.clone().unwrap_or_else(|| font.font_style.clone()));

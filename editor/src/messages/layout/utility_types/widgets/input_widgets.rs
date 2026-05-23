@@ -147,6 +147,7 @@ impl std::hash::Hash for MenuListEntry {
 		self.label.hash(state);
 		self.icon.hash(state);
 		self.disabled.hash(state);
+		self.font.hash(state);
 	}
 }
 

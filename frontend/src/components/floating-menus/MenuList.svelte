@@ -49,9 +49,7 @@
 	let destroyed = false;
 	let maxMenuWidth = 0;
 	let resizeObserver: ResizeObserver | undefined = undefined;
-	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- `loadedFonts` reactivity is driven by `loadedFontsGeneration`, not the Set itself
-	let loadedFonts = new Set<string>();
-	let loadedFontsGeneration = 0;
+	let suppressScrollIntoView = false;
 
 	// `watchOpen` is called only when `open` is changed from outside this component
 	$: watchOpen(open);
@@ -168,8 +166,12 @@
 		});
 	}
 
-	function watchEntriesHash(_: bigint) {
+	async function watchEntriesHash(_: bigint) {
+		suppressScrollIntoView = true;
 		reactiveEntries = entries;
+		await tick();
+		await tick();
+		suppressScrollIntoView = false;
 	}
 
 	function watchRemeasureWidth(_: MenuListEntry[][], __: boolean) {
@@ -421,6 +423,9 @@
 		// 	dispatch("activeEntry", newHighlight);
 		// }
 
+		// Skip auto-scroll during entries refresh (e.g. lazy-loaded font hash updates) so the user's scroll position is preserved
+		if (suppressScrollIntoView) return;
+
 		// Scroll into view
 		let container = scroller?.div?.();
 		if (!container || !highlighted) return;
@@ -497,26 +502,12 @@
 						<div class="no-icon"></div>
 					{/if}
 
-					{#if entry.font}
-						<link
-							rel="stylesheet"
-							href={entry.font}
-							onload={() => {
-								document.fonts.load(`16px "${entry.value}"`).then(() => {
-									loadedFonts.add(entry.value);
-									loadedFontsGeneration += 1; // Modify the dirty trigger
-								});
-							}}
-						/>
-					{/if}
-
 					<TextLabel
 						class="entry-label"
 						classes={{
 							"font-preview": Boolean(entry.font),
-							"font-loaded": loadedFontsGeneration >= 0 && loadedFonts.has(entry.value),
 						}}
-						styles={entry.font ? { "font-family": `"${entry.value}", "Source Sans Pro"` } : {}}
+						styles={entry.font ? { "font-family": `"${entry.font}", "Source Sans Pro"` } : {}}
 					>
 						{entry.label}
 					</TextLabel>

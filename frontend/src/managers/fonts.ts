@@ -1,3 +1,4 @@
+import { tick } from "svelte";
 import type { SubscriptionsRouter } from "/src/subscriptions-router";
 import type { EditorWrapper } from "/wrapper/pkg/graphite_wasm_wrapper";
 
@@ -58,6 +59,16 @@ export function createFontsManager(subscriptions: SubscriptionsRouter, editor: E
 			console.error("Failed to load font:", error);
 		}
 	});
+
+	subscriptions.subscribeFrontendMessage("TriggerFontRegister", async (data) => {
+		await tick();
+
+		if (data.data.length > 0 && data.data.buffer instanceof ArrayBuffer) {
+			const fontView = new Uint8Array(data.data.buffer, data.data.byteOffset, data.data.byteLength);
+			const face = new FontFace(data.name, fontView);
+			window.document.fonts.add(face);
+		}
+	});
 }
 
 export function destroyFontsManager() {
@@ -67,6 +78,7 @@ export function destroyFontsManager() {
 	abortController?.abort();
 	subscriptions.unsubscribeFrontendMessage("TriggerFontCatalogLoad");
 	subscriptions.unsubscribeFrontendMessage("TriggerFontDataLoad");
+	subscriptions.unsubscribeFrontendMessage("TriggerFontRegister");
 }
 
 // Self-accepting HMR: tear down the old instance and re-create with the new module's code

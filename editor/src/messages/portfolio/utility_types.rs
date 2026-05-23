@@ -1,6 +1,9 @@
+use graph_craft::application_io::ResourceHash;
 use graphene_std::Color;
 use graphene_std::raster::Image;
-use graphene_std::text::{Font, FontCache};
+use graphene_std::resource::Resource;
+use graphene_std::text::{Font, FontSource};
+use vello::peniko::Blob;
 
 /// Proportional share (0-1) for the document panel's side when splitting adjacent to non-document panels.
 const DOCUMENT_PANEL_SHARE: f64 = 0.8;
@@ -11,6 +14,49 @@ const EQUAL_PANEL_SHARE: f64 = 0.5;
 pub struct CachedData {
 	pub font_cache: FontCache,
 	pub font_catalog: FontCatalog,
+}
+
+#[derive(Clone, Default)]
+pub struct FontCache {
+	pub font_hashes: std::collections::HashMap<Font, FontCacheEntry>,
+}
+
+#[derive(Clone)]
+struct FontCacheEntry {
+	hash: ResourceHash,
+	data: Resource,
+}
+
+impl std::fmt::Debug for FontCache {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.debug_struct("FontCache").field("fonts", &self.font_hashes.keys().collect::<Vec<_>>()).finish()
+	}
+}
+
+impl FontCache {
+	pub fn get_data(&self, font: &Font) -> Option<Resource> {
+		self.font_hashes.get(font).map(|entry| entry.data.clone())
+	}
+
+	pub fn get_blob_or_fallback(&self, font: &Font) -> Blob<u8> {
+		self.get_data(font).map(|resource| Blob::new((&resource).into())).unwrap_or_else(|| ().font_blob())
+	}
+
+	pub fn get_hash(&self, font: &Font) -> Option<ResourceHash> {
+		self.font_hashes.get(font).map(|entry| entry.hash)
+	}
+
+	pub fn contains(&self, font: &Font) -> bool {
+		self.font_hashes.contains_key(font)
+	}
+
+	pub fn insert(&mut self, font: Font, hash: ResourceHash, data: Resource) {
+		self.font_hashes.insert(font, FontCacheEntry { hash, data });
+	}
+
+	pub fn used_resources(&self) -> std::collections::HashSet<ResourceHash> {
+		self.font_hashes.values().map(|entry| entry.hash).collect()
+	}
 }
 
 // TODO: Should this be a BTreeMap instead?
@@ -79,14 +125,6 @@ impl FontCatalogStyle {
 		let weight = named_style.split_terminator(['(', ')']).next_back().and_then(|x| x.parse::<u32>().ok()).unwrap_or(400);
 		let italic = named_style.contains("Italic (");
 		FontCatalogStyle { weight, italic, url: url.into() }
-	}
-
-	/// Get the URL for the stylesheet for loading a font preview for this style of the given family name, subsetted to only the letters in the family name.
-	pub fn preview_url(&self, family: impl Into<String>) -> String {
-		let name = family.into().replace(' ', "+");
-		let italic = if self.italic { "ital," } else { "" };
-		let weight = self.weight;
-		format!("https://fonts.googleapis.com/css2?display=swap&family={name}:{italic}wght@{weight}&text={name}")
 	}
 }
 

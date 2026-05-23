@@ -5,8 +5,10 @@ use crate::messages::frontend::utility_types::{ExportBounds, FileType, Persisted
 use crate::messages::portfolio::document::utility_types::clipboards::Clipboard;
 use crate::messages::portfolio::utility_types::FontCatalog;
 use crate::messages::prelude::*;
+use graph_craft::application_io::ResourceHash;
 use graphene_std::Color;
 use graphene_std::raster::Image;
+use graphene_std::resource::Resource;
 use graphene_std::text::Font;
 use std::path::PathBuf;
 
@@ -61,6 +63,12 @@ pub enum PortfolioMessage {
 		font_family: String,
 		font_style: String,
 		data: Vec<u8>,
+	},
+	FontResouceLoaded {
+		font: Font,
+		hash: ResourceHash,
+		#[serde(skip, default)]
+		resource: Resource,
 	},
 	LoadDocumentResources {
 		document_id: DocumentId,
